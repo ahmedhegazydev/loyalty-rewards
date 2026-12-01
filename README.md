@@ -2,8 +2,6 @@
 
 A full-stack loyalty program: customers add their shop receipts, earn points, and get discount coupons. Admins change the rules and redeem coupons at the till.
 
-![CI](https://github.com/ahmedhegazydev/loyalty-rewards/actions/workflows/ci.yml/badge.svg)
-
 ## Features
 
 - Register and log in (JWT, passwords hashed with bcrypt)
