@@ -1,0 +1,58 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+model User {
+  id           Int           @id @default(autoincrement())
+  email        String        @unique
+  name         String
+  passwordHash String
+  role         Role          @default(CUSTOMER)
+  points       Int           @default(0)
+  createdAt    DateTime      @default(now())
+  transactions Transaction[]
+  coupons      Coupon[]
+}
+
+model Transaction {
+  id            Int      @id @default(autoincrement())
+  // UNIQUE: the database itself refuses the same receipt twice.
+  receiptNumber String   @unique
+  amount        Decimal  @db.Decimal(10, 2)
+  pointsEarned  Int
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Coupon {
+  id              Int       @id @default(autoincrement())
+  code            String    @unique
+  discountPercent Int
+  usedAt          DateTime?
+  userId          Int
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt       DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// One row (id = 1) with the rules the admin can change.
+model Settings {
+  id              Int @id @default(1)
+  amountPerPoint  Int @default(10)
+  couponThreshold Int @default(100)
+  discountPercent Int @default(10)
+}

@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    name: API tests (Jest + Supertest)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: loyalty
+          POSTGRES_PASSWORD: loyalty
+          POSTGRES_DB: loyalty_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U loyalty" --health-interval 5s --health-retries 10
+    env:
+      # Overrides .env.test (dotenv never overwrites variables that are already set).
+      DATABASE_URL: postgresql://loyalty:loyalty@localhost:5432/loyalty_test
+      JWT_SECRET: ci-test-secret
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  client:
+    name: Web app (typecheck + unit tests + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    env:
+      CYPRESS_INSTALL_BINARY: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: End-to-end (Cypress)
+    needs: [server, client]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: loyalty
+          POSTGRES_PASSWORD: loyalty
+          POSTGRES_DB: loyalty
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U loyalty" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://loyalty:loyalty@localhost:5432/loyalty
+      JWT_SECRET: ci-e2e-secret
+      ADMIN_EMAIL: admin@example.com
+      ADMIN_PASSWORD: admin12345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start the API
+        working-directory: server
+        run: |
+          npm ci
+          npx prisma migrate deploy
+          npm run db:seed
+          npm run build
+          nohup npm start > api.log 2>&1 &
+      - name: Start the web app
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+          nohup npx vite preview --port 5173 --strictPort > web.log 2>&1 &
+          npx wait-on -t 60000 http://localhost:5173 http://localhost:4000/api/health
+      - name: Run Cypress
+        working-directory: client
+        run: npx cypress run
+      - name: Upload screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-screenshots
+          path: client/cypress/screenshots
